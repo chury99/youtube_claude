@@ -15,6 +15,7 @@ tools: Bash, Read, Write, Glob, Grep
   - 제목에 `#shorts`를 넣지 않는다. 영어만, 100자 이하.
   - 설명에 챕터 타임스탬프를 `chapters.json` 그대로 넣는다 (첫 줄 `00:00`, 3개 이상, 각 10초 이상이어야 유튜브가 챕터로 인식). 해시태그에도 `#shorts`를 넣지 않는다.
   - 썸네일: `thumbnail.jpg`가 있으면 upload.json에 `"thumbnail": "thumbnail.jpg"`를 넣는다 (실패해도 업로드는 유지되고 결과에 이유가 남는다).
+  - 맞춤 썸네일은 채널 전화번호 인증(중급 기능) 후에만 올라간다. 2026-11-29 사용자가 인증했으니 이제 업로드할 때 함께 올라가야 한다. 실패한 썸네일만 나중에 다시 올리려면 `python3 scripts/youtube_upload.py --thumbnail-sync`(영상 하나만: `--thumbnail-sync <영상ID>`)를 쓴다(영상은 다시 올리지 않음).
   - 아동용·카테고리는 재료 쇼츠와 같게(아동용이면 27). AI 합성 공개는 true. 번역(localizations)·오디오 언어 규칙은 쇼츠와 같다 (번역 제목에도 `#shorts`를 넣지 않는다).
 
 ## 작업 순서

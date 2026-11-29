@@ -564,6 +564,38 @@ def add_playlist_link(vid, pid, kind, token):
         return {"linked": False, "reason": str(e)}
 
 
+def thumbnail_sync(only=None):
+    """이미 올린 영상 중 썸네일이 실패한 것(upload_result.json의 thumbnail.set이 false)만 다시 올린다."""
+    token = access_token()
+    done = fail_n = 0
+    for res in sorted((ROOT / "5_videos").glob("*/*/upload_result.json")):
+        out = json.loads(res.read_text(encoding="utf-8"))
+        th = out.get("thumbnail")
+        vid = out.get("video_id")
+        if not vid or not isinstance(th, dict) or th.get("set"):
+            continue
+        if only and vid != only:
+            continue
+        path = Path(th.get("file") or res.parent / "thumbnail.jpg")
+        if not path.is_file():
+            print(f"   건너뜀 {res.parent.name}: 썸네일 파일 없음")
+            continue
+        r = set_thumbnail(vid, path, token)
+        if r["set"]:
+            r["retried_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            out["thumbnail"] = r
+            res.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+            done += 1
+            print(f"   ✅ {res.parent.name} ({vid}) 썸네일 적용")
+        else:
+            fail_n += 1
+            print(f"   ❌ {res.parent.name} ({vid}): {r['reason']}")
+        if only:
+            break
+    print(f"썸네일 다시 올리기: 적용 {done} · 실패 {fail_n}")
+    return 1 if fail_n else 0
+
+
 def playlist_sync():
     """5_videos/longform·shorts의 upload_result.json을 읽어 재생목록에 빠진 영상만 올린 순서대로 넣는다."""
     if SCOPE_MANAGE not in granted_scopes():
@@ -623,12 +655,16 @@ def main():
                     help="넣을 재생목록 (기본: 영상 경로로 자동, none이면 넣지 않음)")
     ap.add_argument("--playlist-sync", action="store_true",
                     help="이미 올린 영상(5_videos/longform·shorts)을 재생목록에 한 번에 넣기")
+    ap.add_argument("--thumbnail-sync", nargs="?", const="", metavar="VIDEO_ID",
+                    help="이미 올린 영상 중 썸네일이 실패한 것만 다시 올리기 (영상 ID를 주면 그 영상만)")
     a = ap.parse_args()
 
     if a.auth:
         return run_auth()
     if a.playlist_sync:
         return playlist_sync()
+    if a.thumbnail_sync is not None:
+        return thumbnail_sync(a.thumbnail_sync or None)
     if a.check:
         load_client()
         access_token()

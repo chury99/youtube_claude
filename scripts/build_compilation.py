@@ -5,6 +5,7 @@
 - 세로(9:16) 쇼츠는 가운데 카드(흰 테두리·둥근 모서리)에 두고, 양옆은 꾸민 테두리로 채운다
   (니트 무늬 배경, 왼쪽 "Episode N"·제목·진행 점, 오른쪽 채널 이름·다음 이야기 미리보기). 그림은 scripts/compilation_frame.py.
   "style": "blur"로 두면 예전처럼 같은 화면을 확대·블러한 배경을 쓴다.
+- "style": "full"은 가로(16:9) 롱폼 에피소드를 화면 가득 채워 잇는다 (주간 롱폼 모음집 기본, 2026-11-28).
 - 구간마다 음량을 먼저 맞춘 뒤(-14 LUFS) 짧은 크로스페이드(영상·소리)로 잇고, 마지막에 전체 음량을 한 번 더 맞춘다.
 - 챕터 시작 시각을 chapters.json으로 저장한다 (설명란 타임스탬프용).
 
@@ -72,9 +73,9 @@ def has_audio(path):
     return bool(r.stdout.strip())
 
 
-def render_segment(src, start, end, out, W, H, fps, bg=None, fg=None):
+def render_segment(src, start, end, out, W, H, fps, bg=None, fg=None, full=False):
     """구간 하나를 16:9, 고정 fps, 음량 맞춤으로 렌더링한다.
-    bg/fg 그림이 있으면 꾸민 테두리, 없으면 확대·블러 배경."""
+    bg/fg 그림이 있으면 꾸민 테두리, full이면 화면 가득(16:9 롱폼), 둘 다 아니면 확대·블러 배경."""
     dur = end - start
     head = f"[0:v]trim=start={start}:end={end},setpts=PTS-STARTPTS,fps={fps}"
     inputs = ["-i", str(src)]
@@ -86,6 +87,8 @@ def render_segment(src, start, end, out, W, H, fps, bg=None, fg=None):
         vf = (f"{head},scale={vw}:{vh},setsar=1[fgv];"
               f"[1:v]format=yuv420p[bgi];[bgi][fgv]overlay={vx}:{vy}:shortest=1[t];"
               f"[t][2:v]overlay=0:0:shortest=1,format=yuv420p,setsar=1[v]")
+    elif full:  # 가로 16:9 롱폼은 화면 전체를 채운다
+        vf = f"{head},scale={W}:{H}:flags=lanczos,setsar=1,format=yuv420p[v]"
     else:
         vf = (f"{head},split[a][b];"
               f"[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=40:2,eq=brightness=-0.06[bg];"
@@ -165,7 +168,7 @@ def main():
         out = work / f"seg_{i:02d}.mp4"
         print(f"   구간 {i}/{len(segs)}: {src.name} {start:.2f}~{end:.2f}초")
         bg = work / f"frame_bg_{ch:02d}.png" if fg else None
-        render_segment(src, start, end, out, W, H, fps, bg, fg)
+        render_segment(src, start, end, out, W, H, fps, bg, fg, full=(style == "full"))
         parts.append(out)
         durs.append(duration(out))
 

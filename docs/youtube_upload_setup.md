@@ -82,3 +82,8 @@ Google Cloud에서 **YouTube Analytics API**도 "사용"으로 켜 두어야 합
 4. 이미 올린 영상을 한 번에 넣으려면: `python3 scripts/youtube_upload.py --playlist-sync` (빠진 영상만, 올린 순서대로. 설명 링크가 없는 영상에는 링크도 넣음)
 
 권한이 없을 때는 업로드만 하고 재생목록은 건너뜁니다. 특정 영상만 빼려면 `--playlist none`, 다른 목록에 넣으려면 `--playlist longform|shorts`.
+
+## 맞춤 썸네일
+- 맞춤 썸네일은 **채널 전화번호 인증(YouTube Studio → 설정 → 채널 → 기능 사용 자격요건 → 중급 기능)**을 마친 채널만 올릴 수 있다. 인증 전에는 `HTTP 403 forbidden … permissions to upload and set custom video thumbnails`가 난다(2026-11-29 인증 완료).
+- 업로드할 때 upload.json의 `"thumbnail"`로 함께 올라간다. 실패해도 영상 업로드는 유지되고 `upload_result.json`의 `thumbnail.set`이 `false`로 남는다.
+- 실패한 썸네일만 다시 올리기: `python3 scripts/youtube_upload.py --thumbnail-sync` (영상 하나만: `--thumbnail-sync <영상ID>`). 성공하면 `upload_result.json`의 `thumbnail`을 고친다.
