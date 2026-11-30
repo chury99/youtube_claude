@@ -18,7 +18,8 @@
 
 재생목록 (youtube.force-ssl 권한 필요, 없으면 건너뛰고 업로드는 그대로 성공):
     업로드가 끝나면 영상 경로로 종류를 정해 재생목록에 자동으로 넣는다.
-    5_videos/longform/... → 롱폼 재생목록, 5_videos/shorts/... → 쇼츠 재생목록 (--playlist로 바꾸거나 none으로 끔)
+    5_videos/longform/... → 롱폼 재생목록, 5_videos/longform/*모음집*/... → 모음집 재생목록,
+    5_videos/shorts/... → 쇼츠 재생목록 (--playlist로 바꾸거나 none으로 끔)
     재생목록이 없으면 처음 한 번 공개 재생목록으로 만들고 ID를 config/youtube_playlists.json에 저장해 다시 쓴다.
     넣은 뒤 설명(번역 포함) 맨 위에 재생목록 페이지 링크(playlist?list=<재생목록>)를 넣는다.
 
@@ -70,8 +71,12 @@ API = "https://www.googleapis.com/youtube/v3/"
 # 재생목록 이름·설명 (사용자 기준 2026-11-26: 롱폼·쇼츠 분리, 공개 재생목록)
 PLAYLISTS = {
     "longform": {"title": "Knitted Stories for Kids | Full Episodes",
-                 "description": "Full knitted animal stories for toddlers and preschoolers — longer episodes "
-                                "and weekly compilations. Gentle, cozy, made with AI (Google Veo)."},
+                 "description": "Full knitted animal stories for toddlers and preschoolers, one episode at a time. "
+                                "Gentle, cozy, made with AI (Google Veo)."},
+    # 여러 에피소드를 묶은 모음집은 따로 (사용자 기준 2026-11-30)
+    "compilation": {"title": "Knitted Stories for Kids | Long Compilations",
+                    "description": "Long compilations of knitted animal stories for toddlers and preschoolers — "
+                                   "many episodes in a row for cozy, longer watching. Made with AI (Google Veo)."},
     "shorts": {"title": "Knitted Stories for Kids | Shorts",
                "description": "Short knitted animal moments for toddlers and preschoolers. "
                               "Gentle, cozy, made with AI (Google Veo)."},
@@ -456,12 +461,33 @@ def api_json(method, path, token, body=None):
 
 
 def video_kind(video):
-    """영상 경로로 재생목록 종류를 정한다: 5_videos/longform → longform, 5_videos/shorts → shorts."""
+    """영상 경로로 재생목록 종류를 정한다: 5_videos/longform → longform (폴더 이름에 '모음집'이 있으면 compilation),
+    5_videos/shorts → shorts."""
     parts = Path(video).resolve().parts
-    for k in PLAYLISTS:
-        if "5_videos" in parts and k in parts:
-            return k
+    if "5_videos" not in parts:
+        return None
+    if "longform" in parts:
+        return "compilation" if any("모음집" in p for p in parts) else "longform"
+    if "shorts" in parts:
+        return "shorts"
     return None
+
+
+def remove_from_playlist(vid, pid, token):
+    """재생목록에서 영상 항목만 뺀다 (영상은 그대로). 뺀 개수를 돌려준다."""
+    n, page = 0, ""
+    while True:
+        res = api_json("GET", f"playlistItems?part=id,contentDetails&maxResults=50&playlistId={pid}"
+                              + (f"&pageToken={page}" if page else ""), token)
+        for it in res.get("items", []):
+            if it["contentDetails"]["videoId"] == vid:
+                req = urllib.request.Request(API + f"playlistItems?id={it['id']}", method="DELETE",
+                                             headers={"Authorization": f"Bearer {token}"})
+                urllib.request.urlopen(req, timeout=60).close()
+                n += 1
+        page = res.get("nextPageToken")
+        if not page:
+            return n
 
 
 def load_playlists():
@@ -525,7 +551,8 @@ def add_to_playlist(vid, kind, token):
 
 # 설명란 맨 위에 넣는 재생목록 링크 문구 (사용자 기준 2026-11-26: 다 보면 다음 영상이 이어지게)
 # 영상 주소(watch?v=…&list=…)는 누르면 같은 영상만 다시 나와서, 재생목록 페이지 주소를 쓴다 (2026-11-26 사용자 확인)
-LINK_TEXT = {"longform": "▶ Watch all episodes in order:", "shorts": "▶ Watch more knitted Shorts in a row:"}
+LINK_TEXT = {"longform": "▶ Watch all episodes in order:", "shorts": "▶ Watch more knitted Shorts in a row:",
+             "compilation": "▶ More long compilations in a row:"}
 
 
 def replace_link_line(desc, line):
@@ -597,13 +624,16 @@ def thumbnail_sync(only=None):
 
 
 def playlist_sync():
-    """5_videos/longform·shorts의 upload_result.json을 읽어 재생목록에 빠진 영상만 올린 순서대로 넣는다."""
+    """5_videos/longform·shorts의 upload_result.json을 읽어 재생목록에 빠진 영상만 올린 순서대로 넣는다.
+    모음집(폴더 이름에 '모음집')은 모음집 재생목록에 넣고, 롱폼 재생목록에 들어가 있으면 거기서는 뺀다."""
     if SCOPE_MANAGE not in granted_scopes():
         fail("재생목록 권한이 없습니다. `python3 scripts/youtube_upload.py --auth`를 다시 실행해 주세요.")
     token = access_token()
     for kind in PLAYLISTS:
         results = []
-        for rp in (ROOT / "5_videos" / kind).glob("*/upload_result.json"):
+        for rp in (ROOT / "5_videos").glob("*/*/upload_result.json"):
+            if video_kind(rp) != kind:
+                continue
             r = json.loads(rp.read_text(encoding="utf-8"))
             if r.get("video_id"):
                 results.append((r.get("uploaded_at", ""), rp, r))
@@ -619,6 +649,7 @@ def playlist_sync():
         added = skipped = failed = linked = 0
         for _, rp, r in results:
             vid = r["video_id"]
+            old_pid = (r.get("playlist") or {}).get("playlist_id")
             if vid in have:
                 skipped += 1
             else:
@@ -629,10 +660,19 @@ def playlist_sync():
                     continue
                 added += 1
                 r["playlist"] = res
-            pl = r.setdefault("playlist", {"added": True, "kind": kind, "playlist_id": pid,
-                                           "playlist_url": f"https://www.youtube.com/playlist?list={pid}"})
+            if kind == "compilation" and old_pid and old_pid != pid:  # 예전처럼 롱폼 재생목록에 있던 모음집은 거기서 뺀다
+                try:
+                    if remove_from_playlist(vid, old_pid, token):
+                        print(f"   {rp.parent.name}: 롱폼 재생목록에서 뺌")
+                except urllib.error.HTTPError as e:
+                    print(f"   ⚠️ {rp.parent.name} 롱폼 재생목록에서 빼기 실패: {api_error(e)}")
+            pl = r.get("playlist") or {}
+            if pl.get("playlist_id") != pid:  # 예전 재생목록 기록은 새 것으로
+                pl = {"added": True, "kind": kind, "playlist_id": pid,
+                      "playlist_url": f"https://www.youtube.com/playlist?list={pid}"}
+                r["playlist"] = pl
             prev = pl.get("description_link") or {}
-            if not prev.get("linked") or "playlist?list=" not in prev.get("url", ""):
+            if not prev.get("linked") or f"list={pid}" not in prev.get("url", ""):
                 pl["description_link"] = add_playlist_link(vid, pid, kind, token)
                 if pl["description_link"]["linked"]:
                     linked += 1
