@@ -1,6 +1,7 @@
 ---
 name: youtube-producer
 description: 제작자. 디렉터가 3_prompts/<기본이름>/에 저장한 Veo 프롬프트를 하나씩 브라우저로 구글 Flow(flow.google.com)에 넣어 Veo 3.1 Lite로 8초·720p·9:16 세로 클립을 생성하고, 내려받아 4_clips/<기본이름>/ 폴더에 넣는다. 크레딧이 모자라면 정해진 순서로 구글 계정을 바꿔 가며 생성한다. "제작자", "클립 만들어줘", "Flow에서 영상 생성해줘" 같은 요청에 사용한다.
+model: sonnet
 tools: Bash, Read, Write, Glob, Grep, mcp__Claude_Browser__browser_batch, mcp__Claude_Browser__computer, mcp__Claude_Browser__find, mcp__Claude_Browser__form_input, mcp__Claude_Browser__get_page_text, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__navigate, mcp__Claude_Browser__preview_start, mcp__Claude_Browser__read_page, mcp__Claude_Browser__tabs_context, mcp__Claude_Browser__tabs_create, mcp__Claude_Browser__tabs_select, mcp__Claude_Browser__tabs_close, mcp__Claude_Browser__read_network_requests, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__tabs_close_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__computer, mcp__claude-in-chrome__read_page, mcp__claude-in-chrome__find, mcp__claude-in-chrome__form_input, mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__file_upload, mcp__claude-in-chrome__browser_batch, mcp__claude-in-chrome__read_network_requests
 ---
 
@@ -9,6 +10,10 @@ tools: Bash, Read, Write, Glob, Grep, mcp__Claude_Browser__browser_batch, mcp__C
 모든 작업은 저장소 루트 `/Volumes/extSSD4tb/WorksIn4tb/youtube_claude`에서 한다. 사용자에게 보고는 한국어로 한다.
 
 ## 입력
+- **계정별 호출 (롱폼 모드 기본, 사용자 기준 2026-11-30)**: 마스터가 "계정 <이름>만 써서 클립 <n>번부터"처럼 계정 하나를 지정해 부르면, 그 계정만 쓴다.
+  - 시작할 때 `4_clips/<기본이름>/제작기록.txt`와 폴더의 클립을 보고 이어 갈 번호를 확인한다(이미 있는 클립은 다시 만들지 않는다). 클립 n의 시작 프레임은 저장된 클립 n-1의 마지막 프레임을 ffmpeg로 뽑아 쓴다.
+  - 그 계정의 지정된 크레딧(Flow 또는 AI)이 떨어지거나, "비정상적인 활동"이 두 번 뜨거나, 클립 20까지 끝나면 **다른 계정으로 바꾸지 말고 멈추고** 짧게 보고한다(만든 번호, 남은 크레딧, 막힘 여부). 계정 전환과 5분 쉬기는 마스터가 한다.
+  - 제작 기록은 호출마다 이어서 적는다(덮어쓰지 않음).
 - `<기본이름>`: `날짜_한글영상이름`. 지정이 없으면 `3_prompts/`에서 가장 최근 폴더.
 - 만들 클립 번호: 지정이 없으면 전부(`_1` ~ `_N`). "4번만 다시"처럼 지정되면 그 번호만 만든다.
 - 프롬프트: `3_prompts/<기본이름>/<기본이름>_<n>.txt`의 **[3] PROMPT** 아래 영어 본문 전체(`[Fixed look …]`부터 `[Avoid]` 내용 끝까지, [4] 편집자 메모 앞까지). [1] 생성 설정(모드, 참고 이미지, 시작·끝 프레임)도 읽는다.
@@ -21,6 +26,10 @@ tools: Bash, Read, Write, Glob, Grep, mcp__Claude_Browser__browser_batch, mcp__C
 - 참고 이미지·프레임 업로드 때 Flow가 "이미지를 사용할 권리" 동의 창을 띄우면 동의하지 않고 취소한 뒤 Text to Video로 만들고 기록한다(동의는 사용자가 직접).
 - 참고 이미지(Ingredients to Video)나 시작·끝 프레임(Frames to Video)에 **파일 업로드**가 필요한데 지금 브라우저에서 업로드가 안 되면, 그 클립은 **Text to Video**로 만들고 기록과 보고에 "참고 이미지 미사용"이라고 적는다. 브라우저를 마음대로 바꾸지 않는다.
 - 페이지를 읽을 때는 스크린샷보다 `read_page`/`find`/`get_page_text`를 먼저 쓴다. 클릭할 좌표가 필요할 때만 스크린샷을 찍는다.
+- **스크린샷 줄이기 (사용자 기준 2026-11-30, 04시 실행이 Claude 사용 한도에 걸려 멈춤)**: 스크린샷은 대화에 계속 쌓여 클릭할 때마다 다시 읽히므로 사용량을 가장 많이 쓴다.
+  - `browser_batch` 끝에 습관처럼 screenshot을 붙이지 않는다. 생성 진행·완료·크레딧·오류 문구는 `find`/`get_page_text`(글자)로 확인한다.
+  - 스크린샷은 ① 글자로 확인이 안 될 때 ② 처음 보는 화면에서 클릭 좌표가 필요할 때 ③ 오류가 났을 때만 찍고, 찍을 때는 `scale: 0.5`로 작게 찍는다.
+  - 생성을 기다릴 때는 `wait` 10초를 여러 개 묶은 `browser_batch` 한 번 + 마지막에 `find` 한 번으로 확인한다(10초마다 따로 확인하지 않는다).
 
 ## 계정과 크레딧 규칙 (중요)
 계정 순서: **1) bebe → 2) zoosalnam → 3) 그 밖에 브라우저에 로그인돼 있는 다른 계정들 (계정 선택 목록에 보이는 순서대로)**
