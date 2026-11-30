@@ -155,6 +155,11 @@ mkdir -p "4_clips/<기본이름>"
   - 같은 종류 캐릭터(예: 여우 둘)를 한 이야기에 넣지 않는다. 비슷한 색·모양의 소품·배경 인형도 넣지 않는다(두 번째 캐릭터로 바뀜).
   - 프롬프트 끝에 "Throughout the clip the number of characters never changes." 를 넣는다.
   - [4] 편집자 메모에 "등장: <이름들>(각 1)"을 적어, 편집자·제작자가 중복을 바로 찾을 수 있게 한다.
+- **노래 클립 (사용자 기준 2026-11-30)**: 기획안 [7]의 노래 비트 클립 두 개(초반 1개, 마지막 1개)는 대사 대신 노래만 넣는다.
+  - [Audio]: `<Name> sings in a sweet, slow, simple children's sing-song melody, clear and in tune: "<1줄> / <2줄>"`. 마지막 클립은 `<Names> sing together, same melody and tempo: "<같은 가사>"`.
+  - 그 클립도 "No background music, no instruments; only the singing voice and soft SFX."를 넣는다(반주는 편집자가 깖).
+  - 노래는 1초쯤 시작해 7초 안에 끝나게 하고, 노래하는 동안 동작은 작게(박자에 맞춰 몸 흔들기·고개 끄덕이기) 하며 부르는 캐릭터의 얼굴이 잘 보이게 한다.
+  - [4] 편집자 메모에 "노래 클립(처음/다시), 가사"를 적는다.
 - [4] 편집자 메모에는 하이라이트 후보(기획안 [7]) 중 이 클립이 어디에 들어가는지 적는다.
 
 ## 지켜야 할 것
