@@ -160,6 +160,12 @@ python3 scripts/video_info.py <영상 URL> --thumbnail 1_results/thumbs/<영상I
   - 하이라이트 후보 3개 중 하나 이상은 노래 비트를 포함하게 고른다.
   - [9] 제목에는 'song'·'nursery rhyme'을 넣지 않는다(노래가 또렷하게 나올지는 Veo 결과에 달려 있음, 2026-11-22 규칙 유지). 노래가 잘 나오면 편집자가 설명에 "Sing along" 한 줄을 더한다.
 - [9] 업로드 정보는 **네 벌**: 롱폼용, 쇼츠1용, 쇼츠2용, 쇼츠3용(제목·설명·해시태그·태그). 제목·설명은 영어만, 한국어는 해시태그·태그에만. 쇼츠 설명에는 "Full story:" 다음에 롱폼 링크가 들어갈 자리를 `<LONG_URL>`로 남긴다.
+- **부모 검색어 중심 주제·제목 (사용자 기준 2026-12-01)**: 아동 채널은 아이가 보고 **부모가 검색·구독**한다. 이야기 중심 제목("Who's That Big Shadow?")은 검색으로 들어오기 어려우니, 부모가 실제로 찾는 생활 문제를 주제와 제목에 담는다.
+  - 주제: 테마·참고 영상과 가까이 가는 규칙은 그대로 두고, 이야기의 중심을 **부모가 검색할 만한 생활 습관·감정 주제 하나**로 분명히 한다(예: 잠자기 싫어함, 어둠이 무서움, 양치, 손 씻기, 배변, 나눠 쓰기, 차례 지키기, 정리, 편식, 어린이집 가기 싫음, 동생이 생김, 화났을 때 진정하기). [5]에 "부모 검색 주제: <영어 검색어 2~3개>"를 적는다(예: "bedtime story for toddlers", "afraid of the dark kids story"). 최근 2주 에피소드와 같은 주제는 피한다(`2_plans/` 최근 기획안 확인).
+  - 롱폼 제목: **훅 + 검색어** 구조. `<짧은 훅 문장>! <주제> Story for Toddlers/Kids` 꼴로, 검색어(주제 + "for toddlers"/"for kids"/"bedtime story"/"learning to ..." 등)를 제목 앞쪽 60자 안에 넣는다. 예: "Not Scared of the Dark! Bedtime Story for Toddlers", "My Turn, Your Turn! Learning to Share for Kids". 캐릭터 이름은 넣어도 되지만 검색어보다 뒤에 둔다. 100자 이하.
+  - 쇼츠 제목: 쇼츠는 검색보다 피드라 **훅을 먼저**, 뒤에 짧은 주제어 하나(예: "Too Dark to Sleep? 🌙 Bedtime for Kids #shorts"는 업로더가 #shorts를 붙이므로 기획안에는 빼고 적음).
+  - 설명 첫 문장(검색 미리보기에 보이는 부분)에 부모 검색어를 자연스럽게 한 번 넣는다(예: "A gentle bedtime story for toddlers about ..."). 태그·해시태그에도 같은 검색어를 영어로 넣는다(#bedtimestory #toddlerlearning 식).
+  - 제목·설명은 실제 내용과 맞아야 한다. 영상에 없는 주제를 검색어로 넣지 않고, 과장·낚시 표현(ALL CAPS, "MUST WATCH", 아이에게 구독·좋아요 유도)을 쓰지 않는다. 'song'·'nursery rhyme' 금지 규칙은 그대로다.
 
 ## 지켜야 할 것
 - `config/*.json`의 키를 출력하거나 파일에 쓰지 않는다. 키 파일을 cat으로 열지 않는다.
