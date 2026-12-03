@@ -25,6 +25,7 @@ import tempfile
 from pathlib import Path
 
 MODEL = Path.home() / "whisper-models" / "ggml-small.en.bin"
+CHUNK = 25
 NOISE = re.compile(r"\[[^\]]*\]|\([^)]*\)|♪")
 INTERJ = re.compile(r"^(a+h+|o+h+|u+h+|w+h*e+|w+o+w+|p+h+e+w+|h+m+|e+k+|o+o+p+s+|y+i+p+e+e+)$")
 
@@ -64,7 +65,21 @@ def expected_lines(prompts_dir, expect_file):
             if not any(c == c2 and k != k2 and k in k2 for c2, k2 in keys)]
 
 
+def run_whisper(wav, base, t0=0.0, no_context=False):
+    cmd = ["whisper-cli", "-m", str(MODEL), "-f", str(wav), "-l", "en", "-oj", "-ml", "60", "-sow", "-of", str(base), "-np"]
+    if no_context:
+        cmd[-3:-3] = ["-mc", "0"]
+    subprocess.run(cmd, check=True, capture_output=True)
+    data = json.loads(Path(str(base) + ".json").read_text(encoding="utf-8"))
+    return [{"start": round(t0 + s["offsets"]["from"] / 1000, 2), "end": round(t0 + s["offsets"]["to"] / 1000, 2),
+             "text": s["text"].strip()} for s in data.get("transcription", [])]
+
+
 def transcribe(video, out_base):
+    """두 번 받아 적는다 (2026-12-03).
+    - 통째로: 문장이 구간 경계에서 잘리지 않지만, 긴 영상에서는 시각이 밀리거나 같은 말을 지어내 반복할 때가 있다.
+    - CHUNK초씩 나눠(앞 구간 문맥 없이): 지어내기·밀림이 적지만 경계에 걸친 말을 놓친다.
+    대본 문장마다 두 결과 중 더 잘 맞는 쪽을 쓴다."""
     if not shutil.which("whisper-cli"):
         sys.exit("❌ whisper-cli가 없습니다: brew install whisper.cpp")
     if not MODEL.exists():
@@ -72,26 +87,45 @@ def transcribe(video, out_base):
     with tempfile.TemporaryDirectory() as td:
         wav = Path(td) / "a.wav"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-ac", "1", "-ar", "16000", str(wav)], check=True)
-        subprocess.run(["whisper-cli", "-m", str(MODEL), "-f", str(wav), "-l", "en", "-oj", "-ml", "60", "-sow",
-                        "-of", str(out_base), "-np"], check=True, capture_output=True)
-    data = json.loads(Path(str(out_base) + ".json").read_text(encoding="utf-8"))
-    segs = []
-    for s in data.get("transcription", []):
-        segs.append({"start": s["offsets"]["from"] / 1000, "end": s["offsets"]["to"] / 1000, "text": s["text"].strip()})
-    return segs
+        dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(wav)],
+                                   capture_output=True, text=True, check=True).stdout.strip())
+        whole = run_whisper(wav, Path(td) / "whole")
+        chunks, k, t0 = [], 0, 0.0
+        while t0 < dur - 0.3:
+            part = Path(td) / f"p{k}.wav"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{t0}", "-t", f"{CHUNK}", "-i", str(wav), str(part)], check=True)
+            chunks += run_whisper(part, Path(td) / f"p{k}", t0, no_context=True)
+            k, t0 = k + 1, t0 + CHUNK
+    Path(str(out_base) + ".json").write_text(json.dumps({"chunk_seconds": CHUNK, "whole": whole, "chunks": chunks},
+                                                        ensure_ascii=False, indent=1), encoding="utf-8")
+    return whole, chunks
+
+
+def word_list(segs):
+    tw, tpos = [], []
+    for s in segs:
+        for w in words(s["text"]):
+            tw.append(w)
+            tpos.append(s["start"])
+    return tw, tpos
 
 
 def best_match(target, tw, tpos, start=0):
-    """대본 문장 단어들과 가장 비슷한 받아쓰기 구간을 start 이후에서 찾는다(대본 순서대로 나오므로)."""
+    """대본 문장과 가장 비슷한 받아쓰기 구간을 영상 전체에서 찾는다.
+    점수가 같으면(0.01 차이 안) 앞 문장 뒤(start 이후)에 있는 것을 고른다 — 대본 순서를 참고만 하고,
+    한 번 잘못 맞춘 위치 때문에 뒤 문장을 못 찾는 일이 없게 한다."""
     n = len(target)
-    best = (0.0, None, start)
+    cands = []
     for size in ({n - 1, n, n + 1, n + 2} if n >= 5 else {n, n + 1}):
-        for i in range(start, max(start + 1, len(tw) - size + 1)):
+        for i in range(0, max(1, len(tw) - size + 1)):
             win = tw[i:i + size]
-            r = difflib.SequenceMatcher(None, target, win).ratio()
-            if r > best[0]:
-                best = (r, tpos[i] if i < len(tpos) else None, i + len(win))
-    return best
+            cands.append((difflib.SequenceMatcher(None, target, win).ratio(), i, i + len(win)))
+    if not cands:
+        return (0.0, None, start)
+    top = max(c[0] for c in cands)
+    near = sorted((c for c in cands if c[0] >= top - 0.01), key=lambda c: c[1])
+    pick = next((c for c in near if c[1] >= start), near[0])
+    return (pick[0], tpos[pick[1]] if pick[1] < len(tpos) else None, pick[2])
 
 
 def main():
@@ -105,28 +139,31 @@ def main():
     video = Path(a.video)
     out_dir = Path(a.out) if a.out else video.parent
     out_base = out_dir / f"{video.stem}_speech"
-    segs = transcribe(video, out_base)
-
-    tw, tpos, seg_of = [], [], []
-    for k, s in enumerate(segs):
-        for w in words(s["text"]):
-            tw.append(w)
-            tpos.append(s["start"])
-            seg_of.append(k)
+    whole, chunks = transcribe(video, out_base)
+    passes = [word_list(whole), word_list(chunks)]
 
     lines = expected_lines(a.prompts, a.expect)
-    rows, pos = [], 0
+    rows, pos = [], [0, 0]
+    wins = [0, 0]
     for clip, ln in lines:
         target = words(ln)
-        score, t, end = best_match(target, tw, tpos, pos) if tw else (0.0, None, pos)
+        res = [best_match(target, tw, tp, pos[k]) if tw else (0.0, None, pos[k]) for k, (tw, tp) in enumerate(passes)]
+        k = 0 if res[0][0] >= res[1][0] else 1
+        score, t, end = res[k]
         mark = "✅ 들림" if score >= 0.75 else ("⚠️ 흐림" if score >= 0.45 else "❌ 안 들림")
         if score < 0.75 and all(INTERJ.match(w) for w in target):
             mark = "– 감탄사(판정 제외)"
         if score < 0.45:
             t = None
         else:
-            pos = end
+            wins[k] += 1
+        for kk in (0, 1):  # 확실히 맞은 긴 문장만 순서 기준점으로 쓴다
+            sc, _, en = res[kk]
+            if sc >= 0.75 and len(target) >= 3 and not all(INTERJ.match(w) for w in target):
+                pos[kk] = en
         rows.append((clip, ln, score, t, mark))
+    segs = whole if wins[0] >= wins[1] else chunks  # 대본과 더 잘 맞은 받아쓰기를 보여 준다
+    seg_kind = "통째로" if segs is whole else f"{CHUNK}초씩 나눠"
 
     # 대본에 없는 말: 어떤 대본 문장과도 잘 맞지 않는 받아쓰기 구간
     all_expected = [words(ln) for _, ln in lines]
@@ -150,7 +187,7 @@ def main():
         rep.append(f"{clip} | {ln} | {score:.2f} | {'-' if t is None else f'{t:.1f}'} | {mark}")
     rep += ["", "[대본에 없는 말 (Veo가 넣은 말·웅얼거림 후보)]"]
     rep += [f"{t:.1f}초: {txt}" for t, txt in extra] or ["없음"]
-    rep += ["", "[전체 받아쓰기]"]
+    rep += ["", f"[전체 받아쓰기 — {seg_kind} 받아 적은 쪽, 다른 쪽은 _speech.json]"]
     rep += [f"{s['start']:.1f}~{s['end']:.1f}초: {s['text']}" for s in segs] or ["(말소리 없음)"]
     report = out_dir / f"{video.stem}_음성확인.txt"
     report.write_text("\n".join(rep) + "\n", encoding="utf-8")
