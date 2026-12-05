@@ -14,6 +14,8 @@
      길이·해상도 확인, 마지막 프레임 frame_<n>_last.png(끝에서 --tail초)와 작은 미리보기 frame_<n>_last_small.jpg(480px),
      시작 프레임과 이 클립 첫 프레임의 SSIM을 구해 제작 기록용 한 줄을 출력한다(기록에는 쓰지 않음 — 미리보기를 보고 메모를 붙여 쓴다).
      이미 같은 번호의 파일이 있으면 덮어쓰지 않고 멈춘다.
+     --redo: 결함 클립 다시 만들기 — <기본이름>_<n>_v2.mp4, frame_<n>_v2_last.png로 저장(사용자 기준 2026-12-05).
+     --start: 그 클립에 실제로 넣은 시작 프레임(예: frame_8_fixed.png) — SSIM 비교용.
 """
 import argparse
 import shutil
@@ -71,11 +73,13 @@ def cmd_prompt(a):
 
 def cmd_post(a):
     d = ROOT / "4_clips" / a.base
-    dst = d / f"{a.base}_{a.n}.mp4"
+    tag = "_v2" if a.redo else ""
+    dst = d / f"{a.base}_{a.n}{tag}.mp4"
     if dst.exists():
         sys.exit(f"❌ 이미 있음: {dst.name} — 덮어쓰지 않음")
-    prev = d / f"{a.base}_{a.n - 1}.mp4" if a.n > 1 else d / "start_scene.png"
-    since = prev.stat().st_mtime if prev.exists() else time.time() - 1800
+    # 이 폴더에 마지막으로 들어온 클립보다 새로 내려받은 mp4만 받는다
+    mp4s = [p.stat().st_mtime for p in d.glob("*.mp4")]
+    since = max(mp4s) if mp4s else (d / "start_scene.png").stat().st_mtime if (d / "start_scene.png").exists() else time.time() - 1800
     start = time.time()
     got = None
     while time.time() - start < a.wait:
@@ -92,14 +96,16 @@ def cmd_post(a):
         sys.exit(f"❌ {a.wait}초 동안 ~/Downloads에 새 mp4가 없음 — 다운로드 저장 확인 필요 (다음 클립을 만들지 말 것)")
     shutil.move(str(got), str(dst))
     dur, res = probe(dst)
-    last = d / f"frame_{a.n}_last.png"
-    small = d / f"frame_{a.n}_last_small.jpg"
+    last = d / f"frame_{a.n}{tag}_last.png"
+    small = d / f"frame_{a.n}{tag}_last_small.jpg"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-sseof", f"-{a.tail}", "-i", str(dst), "-frames:v", "1", "-update", "1", str(last)], check=True)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(last), "-vf", "scale=480:-2", "-q:v", "4", str(small)], check=True)
-    start_frame = d / ("start_scene.png" if a.n == 1 else f"frame_{a.n - 1}_last.png")
+    start_frame = Path(a.start) if a.start else d / ("start_scene.png" if a.n == 1 else f"frame_{a.n - 1}_last.png")
+    if not start_frame.is_absolute():
+        start_frame = d / start_frame
     sv = None
     if start_frame.exists():
-        first = d / f".first_{a.n}.png"
+        first = d / f".first_{a.n}{tag}.png"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(dst), "-frames:v", "1", str(first)], check=True)
         sv = ssim(start_frame, first)
         first.unlink(missing_ok=True)
@@ -111,7 +117,7 @@ def cmd_post(a):
     if sv is not None and sv < 0.8:
         warn.append(f"시작 프레임이 앞 클립 끝과 다름(SSIM {sv:.2f})")
     ss = f", SSIM {sv:.2f}" if sv is not None else ""
-    print(f"_{a.n} | 성공 | {a.account} | Frames to Video ({start_frame.name}{ss}) | {dur:.2f}초 {res} | 1 | ")
+    print(f"_{a.n}{tag} | 성공{'(다시 만들기)' if a.redo else ''} | {a.account} | Frames to Video ({start_frame.name}{ss}) | {dur:.2f}초 {res} | 1 | ")
     print(f"미리보기: {small.relative_to(ROOT)}" + (f" / ⚠️ {' · '.join(warn)}" if warn else ""))
 
 
@@ -123,6 +129,8 @@ def main():
     p2 = sub.add_parser("post")
     p2.add_argument("base"); p2.add_argument("n", type=int); p2.add_argument("--account", required=True)
     p2.add_argument("--wait", type=int, default=120); p2.add_argument("--tail", type=float, default=0.15)
+    p2.add_argument("--redo", action="store_true", help="결함 클립 다시 만들기: <기본이름>_<n>_v2.mp4로 저장(원본은 그대로)")
+    p2.add_argument("--start", help="SSIM을 비교할 시작 프레임 파일(클립 폴더 기준, 기본 frame_<n-1>_last.png)")
     a = ap.parse_args()
     (cmd_prompt if a.cmd == "prompt" else cmd_post)(a)
 
