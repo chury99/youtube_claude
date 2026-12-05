@@ -16,6 +16,7 @@
      이미 같은 번호의 파일이 있으면 덮어쓰지 않고 멈춘다.
 """
 import argparse
+import shutil
 import re
 import subprocess
 import sys
@@ -89,7 +90,7 @@ def cmd_post(a):
         time.sleep(3)
     if not got:
         sys.exit(f"❌ {a.wait}초 동안 ~/Downloads에 새 mp4가 없음 — 다운로드 저장 확인 필요 (다음 클립을 만들지 말 것)")
-    got.rename(dst)
+    shutil.move(str(got), str(dst))
     dur, res = probe(dst)
     last = d / f"frame_{a.n}_last.png"
     small = d / f"frame_{a.n}_last_small.jpg"

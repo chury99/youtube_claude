@@ -24,6 +24,8 @@ spec.json (경로는 spec.json이 있는 폴더 기준):
     {"start": 0.0, "end": 3.2, "en": ["Kami, Kami,", "what did you bring?"], "ko": "까미야 까미야, 뭐 가져왔니?"}
   ],
   "crossfade": 0.25                                            # 구간 사이 크로스페이드(초), 0이면 그냥 컷
+                                                               # 구간마다 "xfade"(초)를 주면 그 구간 앞 연결만 따로 정함
+                                                               # (예: 이어지는 장면에서 crop_x만 바꿀 때 0 = 그냥 컷)
 }
 
 출력: 720x1280 30fps H.264 + AAC 48kHz, -14 LUFS. 같은 spec이면 같은 결과.
@@ -225,6 +227,7 @@ def main():
     # 이어 붙이기 (크로스페이드는 겹치게 → 길이가 그만큼 줄어듦)
     frames, cx = [], []
     for k, (fr, x0) in enumerate(clips):
+        nxf = int(round(float(segs[k].get("xfade", xf)) * FPS)) if k else 0
         if k and nxf:
             for i in range(nxf):
                 w = (i + 1) / (nxf + 1)
@@ -254,7 +257,8 @@ def main():
                 args += ["-i", str(p)]
             for i in range(1, len(parts)):
                 lab = f"[x{i}]"
-                chain += (f"{last}[{i}:a]acrossfade=d={xf}:c1=tri:c2=tri{lab};" if nxf
+                xi = float(segs[i].get("xfade", xf))
+                chain += (f"{last}[{i}:a]acrossfade=d={xi}:c1=tri:c2=tri{lab};" if int(round(xi * FPS))
                           else f"{last}[{i}:a]concat=n=2:v=0:a=1{lab};")
                 last = lab
             subprocess.run(["ffmpeg", "-v", "error", "-y", *args, "-filter_complex", chain.rstrip(";"),
