@@ -9,7 +9,7 @@ Python 3만 있으면 되고, 따로 설치할 패키지는 없습니다.
 |---|---|---|
 | `1_results/` | 인기 영상 조회 결과 CSV, 썸네일 | 기획자 (`scripts/youtube_ai_trends.py`) |
 | `2_plans/` | 기획안 `<기본이름>.txt` | 기획자 |
-| `3_prompts/` | Veo 8초 클립 프롬프트 `<기본이름>/<기본이름>_1.txt` … | 디렉터 |
+| `3_prompts/` | Veo 8초 클립 프롬프트 `<기본이름>/<기본이름>_1.txt` … | 연출자 |
 | `4_clips/` | Veo에서 생성한 클립 `<기본이름>_<n>.mp4` + `제작기록.txt` (직접 넣을 땐 파일 이름 자유) | 제작자 (브라우저로 Flow 조작) 또는 사용자 |
 | `5_videos/` | 완성 영상, 편집 기록, 업로드 기록 (`shorts/`: 쇼츠, `longform/`: 가로 롱폼·모음집) | 편집자, 업로더 |
 | `6_reports/` | 채널 분석·운영 전략 리포트 | 분석가 (`scripts/youtube_analytics.py`) |
