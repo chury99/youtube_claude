@@ -241,7 +241,9 @@ python3 scripts/notify_telegram.py "✅ 비공개 업로드 완료
 - 직접 확인: 세 영상의 `ffprobe`(롱폼 1280x720 ≥90초, 쇼츠 720x1280 30~33초)와 편집 기록 [5]·[8], 쇼츠 정지 화면 한 장씩. 롱폼 폴더의 `<기본이름>_clean_음성확인.txt` 첫 두 줄(대사 ✅/⚠️/❌, 대본에 없는 말)도 본다. 없으면 `python3 scripts/check_speech.py 5_videos/longform/<기본이름>/<기본이름>_clean.mp4 --prompts 3_prompts/<기본이름>/`를 직접 돌린다.
 
 ### L5. 업로드 → 업로더
-`python3 scripts/youtube_upload.py --check` 후,
+먼저 마스터가 직접 롱폼 썸네일을 만든다(사용자 기준 2026-12-09 — 12/4~12/9 롱폼 6편이 썸네일 없이 올라감, 하위 에이전트 없이 명령 한 번):
+`.venv/bin/python -I scripts/make_thumbnail.py 5_videos/longform/<기본이름>` → upload.json의 thumbnailText·thumbnailFrameSec로 `thumbnail.jpg`를 만들고 upload.json에 `"thumbnail": "thumbnail.jpg"`를 넣는다. 실패하면 로그에 적고 썸네일 없이 올린다(나중에 만들어 `python3 scripts/youtube_upload.py --thumbnail-sync`로 올림).
+그다음 `python3 scripts/youtube_upload.py --check` 후,
 > 롱폼 모드: 기본이름 <기본이름>의 롱폼(5_videos/longform/<기본이름>/)을 먼저 비공개로 올리고, 그 링크를 쇼츠 설명에 넣어 쇼츠 3편(5_videos/shorts/<기본이름>_쇼츠1/, _쇼츠2/, _쇼츠3/)도 비공개로 올려줘.
 - 세 폴더의 `upload_result.json`과 `privacy_at_upload: private`를 직접 확인한다.
 - 텔레그램·보고는 B4·B5 형식으로 하되 네 편을 한 메시지에 묶는다(영상 첨부 없이).
