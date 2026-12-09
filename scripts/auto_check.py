@@ -4,7 +4,10 @@
 macOS Vision(인터넷·외부 서비스 없음)과 OpenCV로 클립마다 0.25초 간격 프레임을 살펴, 아래 신호가 있는 시각을 적는다.
   급변      : 앞 프레임과 그림 특징이 갑자기 크게 달라짐 → 캐릭터가 다른 모습으로 바뀜, 순간이동, 장면 튐
   물체 수   : 전경 물체 개수가 바뀌어 한동안 유지됨 → 캐릭터·물건이 새로 나타남(중복)·사라짐
-  물체 크기 : 전경이 차지하는 면적이 갑자기 25% 넘게 바뀌어 유지됨 → 몸이 커지거나 줄어듦, 반투명해짐, 사라짐
+  물체 크기 : 전경이 차지하는 면적이 갑자기 50% 넘게 바뀌어 유지됨 → 몸이 커지거나 줄어듦, 반투명해짐, 사라짐
+  색 덩어리 : 같은 색(캐릭터 털색 등) 덩어리가 2개 넘게 늘어 1초 유지됨 → 캐릭터 복제 /
+              그 색 면적이 35% 넘게 바뀌어 유지됨 → 반투명해짐·사라짐·새로 나타남
+              (털실 장면은 Vision 전경 분리가 장면 전체를 한 덩어리로 봐서, 캐릭터 색으로 따로 셈 — 2026-12-09 추가)
   글자      : 화면에 글자가 0.5초 넘게 보임 → erase_text.py로 지울 상자(영상 픽셀)를 같이 적음
   흐림      : 선명도가 클립 보통값의 55% 아래로 떨어져 유지됨
   깜빡임    : 1초 안에 밝기가 크게 바뀌는 일이 3번 넘음
@@ -37,10 +40,18 @@ HELPER = ROOT / "scripts" / ".bin" / "vision_frames"
 FONT = "/System/Library/Fonts/AppleSDGothicNeo.ttc"
 FPS = 4  # 초당 살펴볼 프레임 수
 
-# 기준값 (2026-12-05 20261205_데굴데굴바퀴 클립 16개로 맞춤 — 편집 기록의 결함 위치와 비교)
+# 기준값 (2026-12-05 20261205_데굴데굴바퀴 클립 16개로 맞춤, 2026-12-09 20261209_뛰지말고풍덩 결과로 다시 맞춤
+#  — 12/9: 물체 크기 25%는 움직임만으로 9곳 헛신호, 결함 4개는 못 잡음 → 50%로 올리고 색 덩어리 신호 추가)
 JUMP_MIN = 0.38        # 급변: 특징 거리가 이 값 이상이고
 JUMP_REL = 1.7         #       클립 보통값(중앙값)의 이 배 이상
-AREA_REL = 0.25        # 물체 크기: 앞 1초 중앙값보다 25% 넘게 바뀜
+AREA_REL = 0.5         # 물체 크기: 앞 1초 중앙값보다 50% 넘게 바뀜
+HUE_BINS = 12          # 색 덩어리: 색상을 12칸으로 나눔 (채도 90·밝기 70 넘는 픽셀만)
+BLOB_MIN = 0.004       # 색 덩어리 하나로 셀 최소 면적(화면 비율)
+BLOB_ADD = 2           # 색 덩어리: 앞 2초 보통 개수보다 이만큼 늘어
+HOLD_BLOB = 4          #            1초(4프레임) 넘게 유지
+HUE_AREA_REL = 0.35    # 색 면적: 앞 2초 중앙값보다 35% 넘게 바뀌어
+HUE_AREA_MIN = 0.02    #          그 색이 화면의 2% 이상일 때만
+HOLD_HUE = 3           #          0.75초 넘게 유지
 HOLD = 2               # 흐림·글자는 이만큼 연속(0.5초) 유지되어야 신호로 봄
 HOLD_OBJ = 3           # 물체 수·크기는 0.75초 넘게 유지되어야 신호로 봄 (Vision이 한두 프레임씩 흔들림)
 BLUR_REL = 0.55        # 흐림: 선명도가 클립 중앙값의 55% 미만
@@ -92,6 +103,24 @@ def runs(mask, hold=HOLD):
     return out
 
 
+def hue_blobs(img):
+    """색상 칸마다 (덩어리 수, 면적 비율)"""
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    h, sat, val = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    m = (sat > 90) & (val > 70)
+    k = np.ones((5, 5), np.uint8)
+    out = []
+    for b in range(HUE_BINS):
+        lo, hi = b * 180 // HUE_BINS, (b + 1) * 180 // HUE_BINS
+        mb = cv2.morphologyEx((m & (h >= lo) & (h < hi)).astype(np.uint8), cv2.MORPH_OPEN, k)
+        _, _, st, _ = cv2.connectedComponentsWithStats(mb)
+        out.append((int((st[1:, 4] > BLOB_MIN * mb.size).sum()), float(mb.sum()) / mb.size))
+    return out
+
+
+HUE_NAME = ["빨강·주황", "주황·노랑", "노랑", "연두", "초록", "청록", "하늘", "파랑", "남색", "보라", "자주", "분홍"]
+
+
 def analyse(video, tmp, start_frame=None):
     fdir = tmp / video.stem
     fdir.mkdir(parents=True, exist_ok=True)
@@ -102,11 +131,13 @@ def analyse(video, tmp, start_frame=None):
     vis = [json.loads(ln) for ln in lines if ln.startswith("{")]
     if len(vis) != len(frames):
         sys.exit(f"❌ {video.name}: Vision 결과 수가 프레임 수와 다름 ({len(vis)}/{len(frames)})")
-    lap, lum = [], []
+    lap, lum, hb = [], [], []
     for f in frames:
-        g = cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)
+        img = cv2.imread(str(f))
+        g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         lap.append(cv2.Laplacian(g, cv2.CV_64F).var())
         lum.append(float(g.mean()))
+        hb.append(hue_blobs(img))
     t = [i / FPS for i in range(len(frames))]
     flags = []  # (시각, 점수, 종류, 설명)
 
@@ -131,6 +162,22 @@ def analyse(video, tmp, start_frame=None):
     for a, b in runs(chg, HOLD_OBJ):
         r = area[a] / ref[a] if ref[a] else 0
         flags.append((t[a], 1.0 + abs(r - 1), "물체 크기", f"전경 면적 {ref[a]:.2f}→{area[a]:.2f} ({'커짐' if r > 1 else '줄어듦'}, ~{t[b - 1]:.2f}초)"))
+
+    # 색 덩어리 — 색상 칸마다 덩어리 수와 면적을 앞 2초와 비교
+    W2 = 2 * FPS
+    for b in range(HUE_BINS):
+        cnt_b = [x[b][0] for x in hb]
+        ar_b = [x[b][1] for x in hb]
+        if max(ar_b) < HUE_AREA_MIN:
+            continue
+        base_c = [float(np.median(cnt_b[max(0, i - W2):i])) if i else cnt_b[0] for i in range(len(cnt_b))]
+        for a, e in runs([i >= 2 and cnt_b[i] >= base_c[i] + BLOB_ADD for i in range(len(cnt_b))], HOLD_BLOB):
+            flags.append((t[a], 1.8, "색 덩어리", f"{HUE_NAME[b]} 덩어리 {base_c[a]:.0f}→{cnt_b[a]}개 (~{t[e - 1]:.2f}초, 복제?)"))
+        base_a = [float(np.median(ar_b[max(0, i - W2):i])) if i else ar_b[0] for i in range(len(ar_b))]
+        chg_h = [i >= 2 and base_a[i] >= HUE_AREA_MIN and abs(ar_b[i] - base_a[i]) / base_a[i] > HUE_AREA_REL for i in range(len(ar_b))]
+        for a, e in runs(chg_h, HOLD_HUE):
+            r = ar_b[a] / base_a[a]
+            flags.append((t[a], 1.0 + abs(r - 1), "색 덩어리", f"{HUE_NAME[b]} 면적 {base_a[a]:.3f}→{ar_b[a]:.3f} ({'늘어남' if r > 1 else '줄어듦 — 반투명·사라짐?'}, ~{t[e - 1]:.2f}초)"))
 
     # 글자
     hits = []
@@ -241,7 +288,7 @@ def main():
                 if n == 1:
                     start = folder / "start_scene.png"
                 else:
-                    fixed = sorted(folder.glob(f"frame_{n - 1}_fixed*.png"))
+                    fixed = sorted(folder.glob(f"frame_{n - 1}_fixed*.png")) + sorted(folder.glob(f"frame_{n - 1}_clean*.png"))
                     start = fixed[-1] if fixed else folder / f"frame_{n - 1}_last.png"
             frames, merged, sv = analyse(v, tmp, start)
             lab = label(v)
