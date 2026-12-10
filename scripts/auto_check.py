@@ -70,13 +70,13 @@ def helper():
 
 
 def clip_no(p):
-    m = re.search(r"_(\d+)(_v2)?\.mp4$", p.name)
-    return (int(m.group(1)), bool(m.group(2))) if m else (None, False)
+    m = re.search(r"_(\d+)(_v\d+)?\.mp4$", p.name)
+    return (int(m.group(1)), m.group(2) or "") if m else (None, "")
 
 
 def label(p):
-    n, v2 = clip_no(p)
-    return f"{n}{'_v2' if v2 else ''}" if n is not None else p.stem
+    n, ver = clip_no(p)
+    return f"{n}{ver}" if n is not None else p.stem
 
 
 def ssim(a, b):

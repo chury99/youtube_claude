@@ -14,7 +14,8 @@
      길이·해상도 확인, 마지막 프레임 frame_<n>_last.png(끝에서 --tail초)와 작은 미리보기 frame_<n>_last_small.jpg(480px),
      시작 프레임과 이 클립 첫 프레임의 SSIM을 구해 제작 기록용 한 줄을 출력한다(기록에는 쓰지 않음 — 미리보기를 보고 메모를 붙여 쓴다).
      이미 같은 번호의 파일이 있으면 덮어쓰지 않고 멈춘다.
-     --redo: 결함 클립 다시 만들기 — <기본이름>_<n>_v2.mp4, frame_<n>_v2_last.png로 저장(사용자 기준 2026-12-05).
+     --redo: 결함 클립 다시 만들기 — 비어 있는 다음 판 <기본이름>_<n>_v2.mp4, _v3.mp4 …와 frame_<n>_v<k>_last.png로 저장
+             (사용자 기준 2026-12-05, 2026-12-10부터 괜찮을 때까지 여러 번).
      --start: 그 클립에 실제로 넣은 시작 프레임(예: frame_8_fixed.png) — SSIM 비교용.
 """
 import argparse
@@ -73,7 +74,12 @@ def cmd_prompt(a):
 
 def cmd_post(a):
     d = ROOT / "4_clips" / a.base
-    tag = "_v2" if a.redo else ""
+    tag = ""
+    if a.redo:
+        k = 2
+        while (d / f"{a.base}_{a.n}_v{k}.mp4").exists():
+            k += 1
+        tag = f"_v{k}"
     dst = d / f"{a.base}_{a.n}{tag}.mp4"
     if dst.exists():
         sys.exit(f"❌ 이미 있음: {dst.name} — 덮어쓰지 않음")
@@ -129,7 +135,7 @@ def main():
     p2 = sub.add_parser("post")
     p2.add_argument("base"); p2.add_argument("n", type=int); p2.add_argument("--account", required=True)
     p2.add_argument("--wait", type=int, default=120); p2.add_argument("--tail", type=float, default=0.15)
-    p2.add_argument("--redo", action="store_true", help="결함 클립 다시 만들기: <기본이름>_<n>_v2.mp4로 저장(원본은 그대로)")
+    p2.add_argument("--redo", action="store_true", help="결함 클립 다시 만들기: 다음 판 <기본이름>_<n>_v2/_v3….mp4로 저장(원본은 그대로)")
     p2.add_argument("--start", help="SSIM을 비교할 시작 프레임 파일(클립 폴더 기준, 기본 frame_<n-1>_last.png)")
     a = ap.parse_args()
     (cmd_prompt if a.cmd == "prompt" else cmd_post)(a)
