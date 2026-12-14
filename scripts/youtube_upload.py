@@ -2,7 +2,8 @@
 """
 완성 영상을 유튜브에 업로드한다 (YouTube Data API v3, OAuth). 표준 라이브러리만 사용한다.
 안전을 위해 공개 상태는 private(비공개) 또는 unlisted(일부 공개)만 허용한다.
-전체 공개는 사용자가 YouTube Studio에서 확인한 뒤 직접 바꾼다.
+바로 전체 공개로 올리지는 않는다. 대신 비공개로 올리면서 예약 공개 시각(publishAt)을 걸 수 있다
+(사용자 기준 2026-12-14: 가능하면 예약 공개를 직접 설정). 그 시각에 유튜브가 공개로 바꾼다.
 
 필요한 파일 (config/, 깃에 올리지 않음):
     config/youtube_oauth_client.json  Google Cloud에서 받은 OAuth 클라이언트(데스크톱 앱) JSON
@@ -15,6 +16,9 @@
     python3 scripts/youtube_upload.py 5_videos/shorts/X/X.mp4 --meta 5_videos/shorts/X/upload.json
     python3 scripts/youtube_upload.py 5_videos/shorts/X/X.mp4 --meta 5_videos/shorts/X/upload.json --dry-run
     python3 scripts/youtube_upload.py --playlist-sync                # 이미 올린 영상을 재생목록에 한 번에 넣기 (빠진 것만)
+    python3 scripts/youtube_upload.py X.mp4 --meta upload.json --publish-at "2026-12-15 12:00"   # 비공개로 올리고 예약 공개 (KST)
+    python3 scripts/youtube_upload.py --schedule 5_videos/shorts/X/upload_result.json --publish-at "2026-12-16 12:00"
+                                                                     # 이미 올린 비공개 영상에 예약 공개 걸기/바꾸기
 
 재생목록 (youtube.force-ssl 권한 필요, 없으면 건너뛰고 업로드는 그대로 성공):
     업로드가 끝나면 영상 경로로 종류를 정해 재생목록에 자동으로 넣는다.
@@ -37,6 +41,7 @@ upload.json 형식:
   "madeForKids": false,
   "containsSyntheticMedia": true,
   "privacyStatus": "private",
+  "publishAt": "2026-12-15 12:00",      # 선택: 예약 공개 시각 (시간대 없으면 KST, --publish-at이 우선). private일 때만
   "thumbnail": "thumbnail.jpg"          # 선택: upload.json 기준 경로, JPG/PNG 2MB 이하 (실패해도 업로드는 유지)
 }
 결과는 upload.json 옆에 upload_result.json으로 저장한다. 이미 있으면 중복 업로드를 막는다 (--force로 무시).
@@ -223,6 +228,36 @@ def access_token():
 
 # ---------- 메타데이터 ----------
 
+KST = __import__("datetime").timezone(__import__("datetime").timedelta(hours=9))
+
+
+SHIFT_NOTES = []  # 지난 시각을 하루씩 미룬 기록 (업로드 결과 fallbacks에 들어감)
+
+
+def parse_publish_at(text):
+    """'2026-12-15 12:00'(KST) 또는 ISO 8601(시간대 포함)을 UTC ISO 문자열로.
+    15분 뒤보다 이르면(업로드가 늦게 끝남, 한도 초과로 다음 날 다시 올림 등) 같은 시각으로 하루씩 미룬다."""
+    import datetime as dt
+    t = str(text).strip().replace("T", " ")
+    try:
+        d = dt.datetime.fromisoformat(t)
+    except ValueError:
+        fail(f"예약 시각 형식이 잘못됐습니다: {text} (예: 2026-12-15 12:00)")
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=KST)
+    d = d.astimezone(dt.timezone.utc)
+    soon = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=15)
+    if d < soon - dt.timedelta(days=7):
+        fail(f"예약 시각이 일주일 넘게 지났습니다: {text} (날짜를 확인해 주세요)")
+    orig = d
+    while d < soon:
+        d += dt.timedelta(days=1)
+    if d != orig:
+        SHIFT_NOTES.append(f"예약 시각 {text}이(가) 지났거나 15분 안이라 "
+                           f"{d.astimezone(KST).strftime('%Y-%m-%d %H:%M')} KST로 미룸")
+    return d.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
 def build_body(meta):
     title = str(meta.get("title", "")).strip()
     desc = str(meta.get("description", ""))
@@ -283,6 +318,10 @@ def build_body(meta):
               "selfDeclaredMadeForKids": meta["madeForKids"],
               "containsSyntheticMedia": meta["containsSyntheticMedia"],
               "embeddable": True}
+    if meta.get("publishAt"):
+        if privacy != "private":
+            fail("예약 공개(publishAt)는 privacyStatus가 private일 때만 쓸 수 있습니다.")
+        status["publishAt"] = parse_publish_at(meta["publishAt"])
     body = {"snippet": snippet, "status": status}
     if clean_locs:
         body["localizations"] = clean_locs
@@ -339,6 +378,11 @@ def upload(video, body, token, notes):
                     and sn["defaultAudioLanguage"] != sn.get("defaultLanguage")):
                 notes.append(f"오디오 언어 {sn['defaultAudioLanguage']}가 거부되어 {sn.get('defaultLanguage')}로 바꿔 올림 ({msg})")
                 sn["defaultAudioLanguage"] = sn.get("defaultLanguage")
+                continue
+            if e.code == 400 and "publish" in low and body["status"].get("publishAt"):
+                notes.append(f"예약 공개 시각이 거부되어 예약 없이 비공개로 올림 ({msg}). "
+                             "--schedule로 다시 걸거나 Studio에서 직접 예약 필요")
+                body["status"].pop("publishAt")
                 continue
             if e.code in (400, 403) and body.get("localizations"):
                 notes.append(f"번역(localizations)이 거부되어 빼고 올림: {', '.join(body['localizations'])} ({msg}). Studio > 언어에서 직접 추가 가능")
@@ -426,7 +470,9 @@ def verify_settings(vid, body, token):
         return {"checked": False, "reason": "영상 정보를 아직 읽을 수 없음 (처리 중일 수 있음)"}
     st, sn = items[0].get("status", {}), items[0].get("snippet", {})
     got = {"madeForKids": st.get("madeForKids"),
-           "containsSyntheticMedia": st.get("containsSyntheticMedia"),
+           # YouTube API는 containsSyntheticMedia를 쓰기만 받고 읽을 때 돌려주지 않는다(키 자체가 없음).
+           # Studio에서는 켜진 것으로 보임 (사용자 확인 2026-12-14). 그래서 없으면 "API 미제공"으로 두고 경고하지 않는다.
+           "containsSyntheticMedia": st.get("containsSyntheticMedia", "API 미제공"),
            "categoryId": sn.get("categoryId"),
            "privacyStatus": st.get("privacyStatus"),
            "defaultLanguage": sn.get("defaultLanguage"),
@@ -435,7 +481,7 @@ def verify_settings(vid, body, token):
     warnings = []
     if got["madeForKids"] != body["status"]["selfDeclaredMadeForKids"]:
         warnings.append(f"아동용 값이 다릅니다 (보냄 {body['status']['selfDeclaredMadeForKids']}, 읽음 {got['madeForKids']}). Studio에서 확인하세요.")
-    if got["containsSyntheticMedia"] != body["status"]["containsSyntheticMedia"]:
+    if got["containsSyntheticMedia"] != "API 미제공" and got["containsSyntheticMedia"] != body["status"]["containsSyntheticMedia"]:
         warnings.append(f"AI 합성 공개 값이 확인되지 않습니다 (보냄 {body['status']['containsSyntheticMedia']}, 읽음 {got['containsSyntheticMedia']}). "
                         "Studio > 세부정보 > '변경되었거나 합성된 콘텐츠'를 직접 확인하세요.")
     if got["categoryId"] != body["snippet"]["categoryId"]:
@@ -686,6 +732,40 @@ def playlist_sync():
               f" · 설명 링크 추가 {linked}  https://www.youtube.com/playlist?list={pid}")
 
 
+def schedule_existing(result_file, when):
+    """이미 올린 비공개 영상에 예약 공개를 건다. status를 통째로 보내야 해서 업로드 때 보낸 값을 다시 넣는다."""
+    rp = Path(result_file)
+    if not rp.is_file():
+        fail(f"upload_result.json이 없습니다: {rp}")
+    res = json.loads(rp.read_text(encoding="utf-8"))
+    vid, sent = res["video_id"], res.get("sent", {})
+    token = access_token()
+    items = api_json("GET", f"videos?part=status&id={vid}", token).get("items", [])
+    if not items:
+        fail(f"영상을 찾지 못했습니다: {vid}")
+    st = items[0]["status"]
+    if st.get("privacyStatus") != "private":
+        fail(f"비공개 영상만 예약할 수 있습니다 (지금 {st.get('privacyStatus')}).")
+    status = {"privacyStatus": "private", "publishAt": parse_publish_at(when),
+              "selfDeclaredMadeForKids": sent.get("madeForKids", st.get("madeForKids")),
+              "containsSyntheticMedia": sent.get("containsSyntheticMedia", True),
+              "embeddable": st.get("embeddable", True),
+              "license": st.get("license", "youtube"),
+              "publicStatsViewable": st.get("publicStatsViewable", True)}
+    got = api_json("PUT", "videos?part=status", token, {"id": vid, "status": status}).get("status", {})
+    if not got.get("publishAt"):
+        fail(f"예약 공개가 반영되지 않았습니다 ({vid}). Studio에서 직접 예약해 주세요.")
+    import datetime as dt
+    res["scheduled_publish"] = got["publishAt"]
+    res["scheduled_publish_kst"] = dt.datetime.fromisoformat(
+        got["publishAt"].replace("Z", "+00:00")).astimezone(KST).strftime("%Y-%m-%d %H:%M")
+    rp.write_text(json.dumps(res, ensure_ascii=False, indent=2), encoding="utf-8")
+    for n in SHIFT_NOTES:
+        print(f"   ⚠️ {n}")
+    print(f"✅ 예약 공개 설정: {vid} → {res['scheduled_publish_kst']} KST"
+          f" (아동용 {got.get('selfDeclaredMadeForKids')}, 공개 상태 {got.get('privacyStatus')})")
+
+
 def main():
     ap = argparse.ArgumentParser(description="완성 영상을 유튜브에 비공개(또는 일부 공개)로 업로드")
     ap.add_argument("video", nargs="?", help="업로드할 영상 파일")
@@ -694,6 +774,10 @@ def main():
     ap.add_argument("--check", action="store_true", help="설정과 토큰만 확인")
     ap.add_argument("--dry-run", action="store_true", help="업로드하지 않고 보낼 내용만 검사")
     ap.add_argument("--force", action="store_true", help="이미 올린 기록이 있어도 다시 업로드")
+    ap.add_argument("--publish-at", metavar="TIME",
+                    help="예약 공개 시각 (예: '2026-12-15 12:00', 시간대 없으면 KST). 비공개로 올린 뒤 그 시각에 공개")
+    ap.add_argument("--schedule", metavar="UPLOAD_RESULT_JSON",
+                    help="이미 올린 비공개 영상(upload_result.json)에 --publish-at 예약을 걸거나 바꿈")
     ap.add_argument("--playlist", choices=list(PLAYLISTS) + ["none"],
                     help="넣을 재생목록 (기본: 영상 경로로 자동, none이면 넣지 않음)")
     ap.add_argument("--playlist-sync", action="store_true",
@@ -708,6 +792,15 @@ def main():
         return playlist_sync()
     if a.thumbnail_sync is not None:
         return thumbnail_sync(a.thumbnail_sync or None)
+    if a.schedule:
+        if not a.publish_at:
+            ap.error("--schedule에는 --publish-at이 필요합니다.")
+        if SCOPE_MANAGE not in granted_scopes():
+            fail("예약 공개를 바꾸려면 youtube.force-ssl 권한이 필요합니다. `python3 scripts/youtube_upload.py --auth`를 다시 실행해 주세요.")
+        try:
+            return schedule_existing(a.schedule, a.publish_at)
+        except urllib.error.HTTPError as e:
+            fail(f"예약 공개 설정 실패: {api_error(e)}")
     if a.check:
         load_client()
         access_token()
@@ -737,6 +830,8 @@ def main():
         fail(f"이미 업로드한 기록이 있습니다: {prev.get('url')}\n   다시 올리려면 --force를 붙이세요 (중복 영상이 생깁니다).")
 
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    if a.publish_at:
+        meta["publishAt"] = a.publish_at
     body = build_body(meta)
     thumb = None
     if meta.get("thumbnail"):
@@ -760,6 +855,7 @@ def main():
 
     token = access_token()
     notes = []
+    notes.extend(SHIFT_NOTES)
     res = upload(video, body, token, notes)
     vid = res.get("id")
     status = res.get("status", {})
@@ -769,6 +865,8 @@ def main():
         "studio_url": f"https://studio.youtube.com/video/{vid}/edit",
         "note": "아래 *_at_upload 값은 업로드 직후 상태다. 지금 상태는 Studio나 scripts/youtube_analytics.py로 확인한다.",
         "privacy_at_upload": status.get("privacyStatus"),
+        "scheduled_publish": status.get("publishAt") or body["status"].get("publishAt"),
+        "scheduled_publish_kst": None,
         "upload_status_at_upload": status.get("uploadStatus"),
         "uploaded_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "file": str(video),
@@ -780,6 +878,12 @@ def main():
                  "localizations": sorted(body.get("localizations", {}))},
         "fallbacks": notes,
     }
+    if out["scheduled_publish"]:
+        import datetime as dt
+        out["scheduled_publish_kst"] = dt.datetime.fromisoformat(
+            out["scheduled_publish"].replace("Z", "+00:00")).astimezone(KST).strftime("%Y-%m-%d %H:%M")
+    elif body["status"].get("publishAt") is None and meta.get("publishAt"):
+        notes.append("예약 공개가 걸리지 않음 → --schedule로 다시 걸어 주세요")
     if thumb:
         out["thumbnail"] = set_thumbnail(vid, thumb, token)
     out["verified"] = verify_settings(vid, body, token)
@@ -788,7 +892,8 @@ def main():
         if out["playlist"]["added"]:
             out["playlist"]["description_link"] = add_playlist_link(vid, out["playlist"]["playlist_id"], kind, token)
     result_path.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"✅ 업로드 완료 ({out['privacy_at_upload']})")
+    print(f"✅ 업로드 완료 ({out['privacy_at_upload']})"
+          + (f" · 예약 공개 {out['scheduled_publish_kst']} KST" if out.get("scheduled_publish") else ""))
     for n in notes:
         print(f"   ⚠️ {n}")
     if thumb:

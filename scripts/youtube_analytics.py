@@ -141,7 +141,8 @@ def collect(days):
                 "privacy": st.get("privacyStatus"),
                 "upload_status": st.get("uploadStatus"),
                 "made_for_kids": st.get("madeForKids"),
-                "contains_synthetic_media": st.get("containsSyntheticMedia"),
+                # API는 이 값을 읽을 때 돌려주지 않는다(쓰기 전용). 업로드 때 true로 보냈고 Studio에서 켜짐 확인(2026-12-14).
+                "contains_synthetic_media": st.get("containsSyntheticMedia", "API 미제공(업로드 때 true, Studio 확인됨)"),
                 "views": int(vs_.get("viewCount", 0)),
                 "likes": int(vs_.get("likeCount", 0)) if "likeCount" in vs_ else None,
                 "comments": int(vs_.get("commentCount", 0)) if "commentCount" in vs_ else None,
