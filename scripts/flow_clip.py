@@ -6,6 +6,8 @@
 1) 프롬프트를 클립보드에 넣기 (프롬프트 본문이 대화에 들어가지 않음)
     python3 scripts/flow_clip.py prompt <기본이름> <n> [--append "Only ONE hammock in the scene."]
    → [3] PROMPT 본문을 줄바꿈 없는 한 줄로 만들어 클립보드(pbcopy)에 넣고, 글자 수만 출력한다.
+     본문의 {{이름}}은 같은 폴더 <기본이름>_fixed.txt의 "## 이름" 블록으로 바꾼다(연출자가 공통 문단을 한 번만 씀, 2026-12-15).
+     python3 scripts/flow_clip.py prompt <기본이름> <n> --print → 클립보드 대신 펼친 본문을 출력(점검용).
      브라우저에서 입력창을 누르고 cmd+a, cmd+v로 붙인 뒤, 입력창 글자 수가 이 숫자와 같은지 확인한다.
 
 2) 내려받은 클립 정리
@@ -15,7 +17,7 @@
      시작 프레임과 이 클립 첫 프레임의 SSIM을 구해 제작 기록용 한 줄을 출력한다(기록에는 쓰지 않음 — 미리보기를 보고 메모를 붙여 쓴다).
      이미 같은 번호의 파일이 있으면 덮어쓰지 않고 멈춘다.
      --redo: 결함 클립 다시 만들기 — 비어 있는 다음 판 <기본이름>_<n>_v2.mp4, _v3.mp4 …와 frame_<n>_v<k>_last.png로 저장
-             (사용자 기준 2026-12-05, 2026-12-10부터 괜찮을 때까지 여러 번).
+             (사용자 기준 2026-12-15: 클립당 2회까지, v2·v3).
      --start: 그 클립에 실제로 넣은 시작 프레임(예: frame_8_fixed.png) — SSIM 비교용.
 """
 import argparse
@@ -30,6 +32,29 @@ ROOT = Path(__file__).resolve().parent.parent
 DL = Path.home() / "Downloads"
 
 
+def fixed_blocks(base):
+    """<기본이름>_fixed.txt의 "## 이름" 블록들 → {이름: 한 줄 본문}"""
+    f = ROOT / "3_prompts" / base / f"{base}_fixed.txt"
+    blocks, name = {}, None
+    if f.exists():
+        for ln in f.read_text(encoding="utf-8").splitlines():
+            m = re.match(r"^##\s*(\S+)\s*$", ln)
+            if m:
+                name = m.group(1)
+                blocks[name] = []
+            elif name and not ln.startswith("#"):
+                blocks[name].append(ln)
+    return {k: re.sub(r"\s+", " ", " ".join(v)).strip() for k, v in blocks.items()}
+
+
+def expand(t, base):
+    blocks = fixed_blocks(base)
+    missing = sorted(set(m for m in re.findall(r"\{\{(\S+?)\}\}", t) if m not in blocks))
+    if missing:
+        sys.exit(f"❌ {base}_fixed.txt에 없는 블록: {', '.join(missing)}")
+    return re.sub(r"\{\{(\S+?)\}\}", lambda m: blocks[m.group(1)], t)
+
+
 def prompt_text(base, n, append=""):
     f = ROOT / "3_prompts" / base / f"{base}_{n}.txt"
     lines, on = [], False
@@ -41,7 +66,7 @@ def prompt_text(base, n, append=""):
             break
         if on:
             lines.append(ln)
-    t = re.sub(r"\s+", " ", " ".join(lines)).strip()
+    t = re.sub(r"\s+", " ", expand(" ".join(lines), base)).strip()
     if append:
         t = f"{t} {append.strip()}"
     if not t:
@@ -68,6 +93,9 @@ def ssim(a, b):
 
 def cmd_prompt(a):
     t = prompt_text(a.base, a.n, a.append)
+    if a.print:
+        print(t)
+        return
     subprocess.run(["pbcopy"], input=t.encode("utf-8"), check=True)
     print(f"클립보드에 넣음: 클립 {a.n} 프롬프트 {len(t)}자 (앞부분: {t[:50]}…)")
 
@@ -132,6 +160,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     p1 = sub.add_parser("prompt")
     p1.add_argument("base"); p1.add_argument("n", type=int); p1.add_argument("--append", default="")
+    p1.add_argument("--print", action="store_true", help="클립보드에 넣지 않고 펼친 본문을 출력")
     p2 = sub.add_parser("post")
     p2.add_argument("base"); p2.add_argument("n", type=int); p2.add_argument("--account", required=True)
     p2.add_argument("--wait", type=int, default=120); p2.add_argument("--tail", type=float, default=0.15)
