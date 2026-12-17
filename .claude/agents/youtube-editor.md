@@ -169,7 +169,7 @@ tools: Bash, Read, Write, Edit, Glob, Grep
 - 클립 번호 / 문제 / 프롬프트에서 고칠 점
 
 [7] 업로드 정보 (최종)
-- 제목 / 설명 / 해시태그 / 썸네일 문구와 추천 프레임 시점
+- 제목 / 설명 / 해시태그 / 썸네일 문구와 추천 프레임 시점 (upload.json의 thumbnailText·thumbnailFrameSec에 적는다. `thumbnail.jpg`는 만들지 않는다 — 마스터가 `scripts/make_thumbnail.py`로 문구를 얹어 만든다)
 - 아동용 설정 예/아니요와 이유
 - AI 공개 표시: 필수/권장과 이유
 

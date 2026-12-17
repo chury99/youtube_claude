@@ -639,7 +639,8 @@ def add_playlist_link(vid, pid, kind, token):
 
 def thumbnail_sync(only=None):
     """이미 올린 영상 중 썸네일이 실패한 것(upload_result.json의 thumbnail.set이 false)과,
-    썸네일 없이 올라간 롱폼 중 나중에 thumbnail.jpg를 만든 것(2026-12-09 추가)만 올린다."""
+    썸네일 없이 올라간 롱폼 중 나중에 thumbnail.jpg를 만든 것(2026-12-09 추가)만 올린다.
+    only(영상 ID)를 주면 그 영상은 이미 적용됐어도 지금 thumbnail.jpg로 다시 올린다."""
     token = access_token()
     done = fail_n = 0
     for res in sorted((ROOT / "5_videos").glob("*/*/upload_result.json")):
@@ -648,9 +649,11 @@ def thumbnail_sync(only=None):
         vid = out.get("video_id")
         if th is None and res.parent.parent.name == "longform" and (res.parent / "thumbnail.jpg").is_file():
             th = {"set": False}
-        if not vid or not isinstance(th, dict) or th.get("set"):
-            continue
-        if only and vid != only:
+        if only:  # 영상 ID를 주면 이미 적용됐어도 지금 파일로 다시 올린다(2026-12-18 추가)
+            if vid != only:
+                continue
+            th = th if isinstance(th, dict) else {}
+        elif not vid or not isinstance(th, dict) or th.get("set"):
             continue
         path = Path(th.get("file") or res.parent / "thumbnail.jpg")
         if not path.is_file():

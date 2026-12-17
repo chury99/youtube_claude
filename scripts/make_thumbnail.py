@@ -3,7 +3,8 @@
 
 편집자가 upload.json에 적은 "thumbnailText"(문구)와 "thumbnailFrameSec"(추천 프레임 초)를 읽어,
 자막 없는 <기본이름>_clean.mp4(없으면 <기본이름>.mp4)의 그 프레임 위에 문구를 얹어 thumbnail.jpg(1280x720, 2MB 이하)를 만든다.
-upload.json에 "thumbnail": "thumbnail.jpg"가 없으면 넣는다(업로드 스크립트가 함께 올림). 이미 thumbnail.jpg가 있으면 덮어쓰지 않는다.
+upload.json에 "thumbnail": "thumbnail.jpg"가 없으면 넣는다(업로드 스크립트가 함께 올림). 이 스크립트가 만든 thumbnail.jpg는 덮어쓰지 않고,
+문구 없는 다른 thumbnail.jpg(맨 프레임)는 덮어쓴다.
 문구 모양은 12/2·12/3 썸네일과 같다: 왼쪽 위, 굵은 흰 글자 + 갈색 테두리 + 그림자, 마지막 단어는 노란색.
 
 사용:
@@ -21,6 +22,7 @@ from PIL import Image
 
 W, H = 1280, 720
 MAX_W = 1180  # 문구 한 줄 최대 너비
+MARK = b"make_thumbnail"  # 이 스크립트가 만든 썸네일 표시(JPEG 주석)
 WHITE, YELLOW = skia.Color(255, 255, 255), skia.Color(255, 216, 74)
 
 
@@ -87,7 +89,10 @@ def main():
     meta_p = d / "upload.json"
     meta = json.loads(meta_p.read_text(encoding="utf-8")) if meta_p.exists() else {}
     out = d / "thumbnail.jpg"
-    if out.exists() and not a.force:
+    # 이 스크립트가 만든 썸네일만 그대로 둔다. 다른 데서 뽑은 맨 프레임(문구 없음)은 덮어쓴다
+    # (2026-12-17·18 편집자가 ffmpeg로 프레임만 뽑아 thumbnail.jpg를 만들어 문구 없는 썸네일이 올라감)
+    ours = out.exists() and Image.open(out).info.get("comment") == MARK
+    if out.exists() and not a.force and (ours or not meta.get("thumbnailText")):
         print(f"이미 있음: {out.name} (다시 만들려면 --force)")
     else:
         text = (a.text or meta.get("thumbnailText") or "").strip()
@@ -99,9 +104,12 @@ def main():
             video = d / f"{d.name}.mp4"
         if not video.exists():
             sys.exit(f"❌ 영상이 없음: {d.name}_clean.mp4 / {d.name}.mp4")
-        Image.fromarray(draw(frame(video, sec), text)).save(out, quality=90)
+        if out.exists() and not ours:
+            print(f"문구 없는 {out.name}가 있어 다시 만듦")
+        img = Image.fromarray(draw(frame(video, sec), text))
+        img.save(out, quality=90, comment=MARK)
         if out.stat().st_size > 2 * 1024 ** 2:
-            Image.open(out).save(out, quality=78)
+            img.save(out, quality=78, comment=MARK)
         print(f"썸네일: {out.relative_to(d.parent.parent.parent) if d.is_relative_to(d.parent.parent.parent) else out} "
               f"({video.name} {sec}초, \"{text}\", {out.stat().st_size // 1024}KB)")
     if meta and meta.get("thumbnail") != "thumbnail.jpg":
